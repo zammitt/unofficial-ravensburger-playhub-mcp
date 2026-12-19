@@ -58,3 +58,7 @@ export const getCategoryName = playhubApi.getCategoryName;
 export const fetchAllRoundStandings = playhubApi.fetchAllRoundStandings;
 export const getEventStandings = playhubApi.getEventStandings;
 export const fetchAllEventStandings = playhubApi.fetchAllEventStandings;
+export const areDecklistsPublished = playhubApi.areDecklistsPublished;
+export const fetchEventDecklistEntries = playhubApi.fetchEventDecklistEntries;
+export const searchEventDecklistEntries = playhubApi.searchEventDecklistEntries;
+export const fetchDecklist = playhubApi.fetchDecklist;

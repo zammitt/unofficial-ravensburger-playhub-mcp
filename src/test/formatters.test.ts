@@ -1,6 +1,8 @@
 import { describe, it } from "node:test";
 import assert from "node:assert";
 import {
+  formatDecklist,
+  formatDecklistEntry,
   formatStore,
   formatEvent,
   formatMatchEntry,
@@ -10,7 +12,9 @@ import {
   formatLeaderboard,
   parseRecordToWinsLosses,
 } from "../lib/formatters.js";
+import { paginate, preferExactName } from "../tools/events.js";
 import type {
+  Decklist,
   GameStore,
   Event,
   LeaderboardResult,
@@ -575,5 +579,70 @@ describe("formatLeaderboard", () => {
     assert.ok(out.includes("Events included:"));
     assert.ok(out.includes("Championship Jan 5"));
     assert.ok(out.includes("ID: 100"));
+  });
+});
+
+describe("formatDecklist", () => {
+  const decklist: Decklist = {
+    id: "11111111-1111-4111-8111-111111111111",
+    name: "Fixture deck",
+    format: "Core Constructed",
+    inks: ["Amber", "Steel"],
+    count: 9,
+    sections: [
+      {
+        name: "Main Deck",
+        type: "main",
+        count: 9,
+        cards: [
+          { quantity: 4, name: "Fixture Hero", version: "Test Subject", fullName: "Fixture Hero - Test Subject", inks: ["Amber"], cost: 1, type: "Character", inkable: true, classifications: [], rarity: null, imageUrl: null },
+          { quantity: 3, name: "Fixture Song", fullName: "Fixture Song", inks: ["Steel"], cost: 3, type: "Action", inkable: false, classifications: ["Song"], rarity: null, imageUrl: null },
+          { quantity: 2, name: "Fixture Relic", fullName: "Fixture Relic", inks: ["Amber", "Steel"], cost: null, type: null, inkable: null, classifications: [], rarity: null, imageUrl: null },
+        ],
+      },
+    ],
+  };
+
+  it("groups cards by type with totals", () => {
+    const out = formatDecklist(decklist, "Player A — Fixture Open");
+    assert.ok(out.startsWith("**Player A — Fixture Open**\nCore Constructed · Amber / Steel · 9 cards"));
+    assert.ok(out.includes("Characters (4)\n4x Fixture Hero - Test Subject (cost 1, Amber)"));
+    assert.ok(out.includes("Actions (3)\n3x Fixture Song (cost 3, Steel, uninkable)"));
+    assert.ok(out.includes("Other cards (2)\n2x Fixture Relic (Amber/Steel)"));
+    assert.ok(out.indexOf("Characters") < out.indexOf("Actions"));
+    assert.ok(out.indexOf("Actions") < out.indexOf("Other cards"));
+    assert.ok(!out.includes("## Main Deck"));
+  });
+
+  it("handles an empty deck", () => {
+    const out = formatDecklist({ ...decklist, count: 0, sections: [] }, "Player A");
+    assert.ok(out.includes("This deck has no cards."));
+  });
+
+  it("formats decklist entries, marking guests", () => {
+    assert.equal(
+      formatDecklistEntry({ playerId: 42, deckId: decklist.id, playerName: "Player A", registrationStatus: "COMPLETE" }, 0),
+      "1. Player A — Player ID: 42 · COMPLETE"
+    );
+    assert.equal(
+      formatDecklistEntry({ playerId: -7, deckId: decklist.id, playerName: "Guest B" }, 1),
+      "2. Guest B (guest) — Player ID: -7"
+    );
+  });
+});
+
+describe("decklist tool helpers", () => {
+  it("paginates and flags a page past the end", () => {
+    const items = [1, 2, 3, 4, 5];
+    assert.deepEqual(paginate(items, 2, 2), { shown: [3, 4], start: 2, totalPages: 3, pastEnd: false });
+    assert.deepEqual(paginate(items, 9, 2), { shown: [], start: 16, totalPages: 3, pastEnd: true });
+    assert.equal(paginate(items, 1, 500).shown.length, 5);
+    assert.equal(paginate([], 1, 50).totalPages, 1);
+  });
+
+  it("prefers exact names, keeping duplicates", () => {
+    const entries = [{ playerName: "Ann" }, { playerName: "ann " }, { playerName: "Annabel" }];
+    assert.equal(preferExactName(entries, " ANN").length, 2);
+    assert.equal(preferExactName(entries, "an").length, 3);
   });
 });
