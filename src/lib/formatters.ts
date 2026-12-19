@@ -4,7 +4,10 @@
 
 import { getCategoryName } from "./api.js";
 import type {
+  Decklist,
+  DecklistCard,
   Event,
+  EventDecklistEntry,
   GameStore,
   LeaderboardResult,
   PlayerStats,
@@ -284,5 +287,51 @@ export function formatLeaderboard(result: LeaderboardResult, sortLabel: string):
     lines.push(`- ${e.name} (ID: ${e.id}) — ${e.startDate}`);
   }
 
+  return lines.join("\n");
+}
+
+const CARD_TYPE_ORDER = ["Character", "Action", "Item", "Location"];
+
+function formatDecklistCard(card: DecklistCard): string {
+  const details = [
+    card.cost != null ? `cost ${card.cost}` : "",
+    card.inks.join("/"),
+    card.inkable === false ? "uninkable" : "",
+  ].filter(Boolean);
+  return `${card.quantity}x ${card.fullName}${details.length ? ` (${details.join(", ")})` : ""}`;
+}
+
+/** One player with a published decklist, as a numbered list item. */
+export function formatDecklistEntry(entry: EventDecklistEntry, index: number): string {
+  const guest = entry.playerId < 0 ? " (guest)" : "";
+  const status = entry.registrationStatus ? ` · ${entry.registrationStatus}` : "";
+  return `${index + 1}. ${entry.playerName}${guest} — Player ID: ${entry.playerId}${status}`;
+}
+
+/** A normalized decklist grouped by card type, with a short header. */
+export function formatDecklist(decklist: Decklist, heading: string): string {
+  const summary = [
+    decklist.format ?? "",
+    decklist.inks.length ? decklist.inks.join(" / ") : "",
+    `${decklist.count} cards`,
+  ].filter(Boolean);
+  const lines: string[] = [`**${heading}**`, summary.join(" · ")];
+  if (decklist.sections.length === 0) {
+    lines.push("", "This deck has no cards.");
+    return lines.join("\n");
+  }
+  for (const section of decklist.sections) {
+    if (decklist.sections.length > 1) lines.push("", `## ${section.name} (${section.count})`);
+    const types = [...new Set(section.cards.map((card) => card.type ?? "Other"))].sort((a, b) => {
+      const ai = CARD_TYPE_ORDER.indexOf(a);
+      const bi = CARD_TYPE_ORDER.indexOf(b);
+      return (ai < 0 ? CARD_TYPE_ORDER.length : ai) - (bi < 0 ? CARD_TYPE_ORDER.length : bi) || a.localeCompare(b);
+    });
+    for (const type of types) {
+      const cards = section.cards.filter((card) => (card.type ?? "Other") === type);
+      const total = cards.reduce((sum, card) => sum + card.quantity, 0);
+      lines.push("", `${type}s (${total})`, ...cards.map(formatDecklistCard));
+    }
+  }
   return lines.join("\n");
 }

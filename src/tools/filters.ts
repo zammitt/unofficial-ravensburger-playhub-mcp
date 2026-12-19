@@ -28,7 +28,7 @@ Use this to choose the right tool. All tools return plain text.
 | **list_quick_filters** | User asks for site preset filters like "Locals this week" or "Drivable Set Championships". |
 | **list_games** | List games currently available on Ravensburger Play Hub. |
 | **get_game_details** | Inspect one game's metadata/theme/publisher configuration by slug. |
-| **search_cards** | Search card names and get card IDs (for deck/decklist/card lookup requests). |
+| **search_cards** | Search card names and get card IDs (for card lookup requests; for tournament decklists use get_player_decklist). |
 | **get_card_details** | Fetch one card's full metadata by card ID. |
 | **search_places** | Autocomplete location/place suggestions and place IDs for precise city/address lookup. |
 | **get_place_coordinates** | Resolve a place ID to coordinates and normalized address. |
@@ -39,6 +39,8 @@ Use this to choose the right tool. All tools return plain text.
 | **get_event_standings** | Event results/standings by event ID (auto-finds best round). |
 | **get_player_leaderboard** | Top players across many events in region/date range. |
 | **get_event_registrations** | Registration list for an event by event ID. |
+| **get_event_decklists** | Which players have a published decklist in an event (returns player IDs). |
+| **get_player_decklist** | One player's full tournament decklist by event ID plus player ID or name. |
 | **get_tournament_round_standings** | Standings for a specific round ID. |
 | **get_round_matches** | Pairings/match results for a specific round ID. |
 | **search_stores** | Search stores by name and/or location; optional \`store_type\` filter. |

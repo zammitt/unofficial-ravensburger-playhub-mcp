@@ -36,6 +36,8 @@ const EXPECTED_TOOL_NAMES = [
   "get_player_leaderboard",
   "get_player_leaderboard_by_store",
   "get_event_registrations",
+  "get_event_decklists",
+  "get_player_decklist",
   "search_events_by_city",
   "get_store_events",
   "search_stores",
@@ -314,6 +316,34 @@ describe("MCP server integration – all tools and call variations", { timeout: 
       page_size: 10,
     });
     assert.ok(!isError, `get_event_registrations (pagination) should not error: ${text}`);
+    assert.ok(typeof text === "string", "should return text");
+  });
+
+  it("get_event_decklists and get_player_decklist – decklist flow", async () => {
+    // A large public event that published decklists. Override when it ages out.
+    // Name searches keep this to single roster requests: never walk a large roster here.
+    const eventId = Number.parseInt(process.env.PLAYHUB_DECKLIST_EVENT_ID ?? "1323660", 10);
+    const list = await callTool("get_event_decklists", { event_id: eventId, player_name: "an", page_size: 5 });
+    assert.ok(!list.isError, `get_event_decklists should not error: ${list.text}`);
+    const playerName = /^1\. (.+?)(?: \(guest\))? — Player ID: -?\d+/m.exec(list.text)?.[1];
+    if (!playerName) {
+      assert.ok(/not published|No player matching/.test(list.text), `unexpected response: ${list.text}`);
+      return;
+    }
+    const deck = await callTool("get_player_decklist", { event_id: eventId, player_name: playerName });
+    assert.ok(!deck.isError, `get_player_decklist should not error: ${deck.text}`);
+    assert.ok(/\d+x \S/.test(deck.text) || deck.text.includes("Several players match"), `unexpected response: ${deck.text}`);
+  });
+
+  it("get_player_decklist – requires a player", async () => {
+    const { text, isError } = await callTool("get_player_decklist", { event_id: 333450 });
+    assert.ok(isError, "missing player should be an error");
+    assert.ok(text.includes("player_id"));
+  });
+
+  it("get_event_decklists – event without published decklists", async () => {
+    const { text, isError } = await callTool("get_event_decklists", { event_id: 333450 });
+    assert.ok(!isError, `get_event_decklists should not error: ${text}`);
     assert.ok(typeof text === "string", "should return text");
   });
 

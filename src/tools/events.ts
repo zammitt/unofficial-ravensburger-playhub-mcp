@@ -5,8 +5,11 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import {
+  areDecklistsPublished,
   expandStatusesForApi,
   fetchAllEventStandings,
+  fetchDecklist,
+  fetchEventDecklistEntries,
   fetchEventDetails,
   fetchEventRegistrations,
   fetchEvents,
@@ -15,9 +18,12 @@ import {
   geocodeAddress,
   resolveCategoryIdsStrict,
   resolveFormatIdsStrict,
+  searchEventDecklistEntries,
   STATUSES,
 } from "../lib/api.js";
 import {
+  formatDecklist,
+  formatDecklistEntry,
   formatEvent,
   formatLeaderboard,
   formatMatchEntry,
@@ -510,6 +516,163 @@ export function registerEventTools(server: McpServer): void {
             {
               type: "text" as const,
               text: `Error fetching event registrations: ${error instanceof Error ? error.message : String(error)}`,
+            },
+          ],
+          isError: true,
+        };
+      }
+    }
+  );
+
+  // Tool: Get Event Decklists
+  server.registerTool(
+    "get_event_decklists",
+    {
+      description:
+        "List the players who have a published decklist in a tournament, with the player IDs needed by get_player_decklist. Use when the user asks which decklists are available for an event or wants to find a player's list. Only events whose organizer published decklists return results (typically large competitive events). You need the event ID (from search_events, search_events_by_city, or get_event_details).",
+      inputSchema: {
+        event_id: z.number().int().positive().describe("Event ID (e.g. from search or get_event_details)"),
+        player_name: z.string().optional().describe("Only players whose name contains this text (recommended for large events)"),
+        page: z.number().int().min(1).default(1).describe("Page number (default: 1)"),
+        page_size: z.number().int().min(1).default(50).describe("Results per page, max 100 (default: 50)"),
+      },
+    },
+    async (args) => {
+      try {
+        const event = await fetchEventDetails(args.event_id);
+        if (!areDecklistsPublished(event)) {
+          return {
+            content: [
+              {
+                type: "text" as const,
+                text: `Decklists are not published for event ${args.event_id} (${event.name}). Organizers choose whether and when to publish them.`,
+              },
+            ],
+          };
+        }
+
+        const name = args.player_name?.trim();
+        const entries = name
+          ? await searchEventDecklistEntries(args.event_id, name)
+          : await fetchEventDecklistEntries(args.event_id);
+        if (entries.length === 0) {
+          return {
+            content: [
+              {
+                type: "text" as const,
+                text: name
+                  ? `No player matching "${name}" has a published decklist in event ${args.event_id}.`
+                  : `No decklists were found for event ${args.event_id}.`,
+              },
+            ],
+          };
+        }
+
+        const pageSize = Math.min(args.page_size, 100);
+        const totalPages = Math.max(1, Math.ceil(entries.length / pageSize));
+        const start = (args.page - 1) * pageSize;
+        const shown = entries.slice(start, start + pageSize);
+        const formatted = shown.map((entry, i) => formatDecklistEntry(entry, start + i)).join("\n");
+        const summary = `${event.name} (event ${args.event_id}): ${entries.length} published decklist${entries.length === 1 ? "" : "s"}${name ? ` matching "${name}"` : ""} (page ${args.page} of ${totalPages}). Use get_player_decklist with a Player ID to see a list.\n\n${formatted || "No entries on this page."}`;
+
+        return { content: [{ type: "text" as const, text: summary }] };
+      } catch (error) {
+        return {
+          content: [
+            {
+              type: "text" as const,
+              text: `Error fetching event decklists: ${error instanceof Error ? error.message : String(error)}`,
+            },
+          ],
+          isError: true,
+        };
+      }
+    }
+  );
+
+  // Tool: Get Player Decklist
+  server.registerTool(
+    "get_player_decklist",
+    {
+      description:
+        "Get the full decklist a player registered for a tournament (cards, quantities, ink colors, costs). Use when the user asks what deck someone played or for a specific tournament decklist. Provide the event ID and either player_id (from get_event_decklists, standings or matches) or player_name. Works only for events with published decklists.",
+      inputSchema: {
+        event_id: z.number().int().positive().describe("Event ID (e.g. from search or get_event_details)"),
+        player_id: z.number().int().optional().describe("Player ID from get_event_decklists (negative for guests)"),
+        player_name: z.string().optional().describe("Player name or part of it, when the player ID is unknown"),
+      },
+    },
+    async (args) => {
+      try {
+        const name = args.player_name?.trim();
+        if (args.player_id == null && !name) {
+          return {
+            content: [{ type: "text" as const, text: "Provide player_id or player_name." }],
+            isError: true,
+          };
+        }
+
+        const event = await fetchEventDetails(args.event_id);
+        if (!areDecklistsPublished(event)) {
+          return {
+            content: [
+              {
+                type: "text" as const,
+                text: `Decklists are not published for event ${args.event_id} (${event.name}).`,
+              },
+            ],
+          };
+        }
+
+        let matches;
+        if (args.player_id != null) {
+          const entries = await fetchEventDecklistEntries(args.event_id);
+          matches = entries.filter((entry) => entry.playerId === args.player_id);
+        } else {
+          matches = await searchEventDecklistEntries(args.event_id, name as string);
+          const exact = matches.filter((entry) => entry.playerName.toLowerCase() === (name as string).toLowerCase());
+          if (exact.length === 1) matches = exact;
+        }
+
+        if (matches.length === 0) {
+          return {
+            content: [
+              {
+                type: "text" as const,
+                text: `No published decklist found for ${args.player_id != null ? `player ${args.player_id}` : `"${name}"`} in event ${args.event_id}. Use get_event_decklists to see who has one.`,
+              },
+            ],
+          };
+        }
+        if (matches.length > 1) {
+          const options = matches.slice(0, 25).map((entry, i) => formatDecklistEntry(entry, i)).join("\n");
+          return {
+            content: [
+              {
+                type: "text" as const,
+                text: `Several players match "${name}". Call get_player_decklist again with one player_id:\n\n${options}`,
+              },
+            ],
+          };
+        }
+
+        const [entry] = matches;
+        // Reached through a published event, so the organizer has locked this list.
+        const decklist = await fetchDecklist(entry.deckId, { locked: true });
+        return {
+          content: [
+            {
+              type: "text" as const,
+              text: formatDecklist(decklist, `${entry.playerName} — ${event.name}`),
+            },
+          ],
+        };
+      } catch (error) {
+        return {
+          content: [
+            {
+              type: "text" as const,
+              text: `Error fetching decklist: ${error instanceof Error ? error.message : String(error)}`,
             },
           ],
           isError: true,
