@@ -88,6 +88,33 @@ function parseSearchDateRange(
   };
 }
 
+/** Roster rows read by one name search: the upstream page cap, still a single request. */
+const DECKLIST_SEARCH_ROWS = 250;
+
+/** Slice one page; `pastEnd` when the page is beyond the last one. */
+export function paginate<T>(items: T[], page: number, pageSize: number): { shown: T[]; start: number; totalPages: number; pastEnd: boolean } {
+  const size = Math.max(1, Math.min(pageSize, 100));
+  const totalPages = Math.max(1, Math.ceil(items.length / size));
+  const start = (Math.max(1, page) - 1) * size;
+  return { shown: items.slice(start, start + size), start, totalPages, pastEnd: page > totalPages };
+}
+
+/** Exact (case-insensitive) name matches win over substring matches, including duplicates. */
+export function preferExactName<T extends { playerName: string }>(entries: T[], name: string): T[] {
+  const wanted = name.trim().toLowerCase();
+  const exact = entries.filter((entry) => entry.playerName.trim().toLowerCase() === wanted);
+  return exact.length > 0 ? exact : entries;
+}
+
+function noDecklistsText(event: { name: string; settings?: { decklist_status?: string | null } }, eventId: number, name?: string): string {
+  if (!areDecklistsPublished(event)) {
+    return `Decklists are not published for event ${eventId} (${event.name}). Organizers choose whether and when to publish them.`;
+  }
+  return name
+    ? `No published decklist among the first roster matches for "${name}" in event ${eventId}. Try a fuller name.`
+    : `No decklists were found for event ${eventId}.`;
+}
+
 export function registerEventTools(server: McpServer): void {
   // Tool: Search Events
   server.registerTool(
@@ -529,51 +556,36 @@ export function registerEventTools(server: McpServer): void {
     "get_event_decklists",
     {
       description:
-        "List the players who have a published decklist in a tournament, with the player IDs needed by get_player_decklist. Use when the user asks which decklists are available for an event or wants to find a player's list. Only events whose organizer published decklists return results (typically large competitive events). You need the event ID (from search_events, search_events_by_city, or get_event_details).",
+        "List the players who have a published decklist in a tournament, with the player IDs needed by get_player_decklist. Use when the user asks which decklists are available for an event or wants to find a player's list. Only events whose organizer published decklists return results (typically large competitive events). You need the event ID (from search_events, search_events_by_city, or get_event_details). On large events pass player_name: without it the first call reads the whole roster and can take a while.",
       inputSchema: {
         event_id: z.number().int().positive().describe("Event ID (e.g. from search or get_event_details)"),
         player_name: z.string().optional().describe("Only players whose name contains this text (recommended for large events)"),
         page: z.number().int().min(1).default(1).describe("Page number (default: 1)"),
-        page_size: z.number().int().min(1).default(50).describe("Results per page, max 100 (default: 50)"),
+        page_size: z.number().int().min(1).max(100).default(50).describe("Results per page, max 100 (default: 50)"),
       },
     },
     async (args) => {
       try {
-        const event = await fetchEventDetails(args.event_id);
-        if (!areDecklistsPublished(event)) {
-          return {
-            content: [
-              {
-                type: "text" as const,
-                text: `Decklists are not published for event ${args.event_id} (${event.name}). Organizers choose whether and when to publish them.`,
-              },
-            ],
-          };
-        }
-
         const name = args.player_name?.trim();
+        // The entry readers confirm publication with Play Hub themselves; a cached
+        // event can predate the organizer publishing the lists.
         const entries = name
-          ? await searchEventDecklistEntries(args.event_id, name)
+          ? await searchEventDecklistEntries(args.event_id, name, DECKLIST_SEARCH_ROWS)
           : await fetchEventDecklistEntries(args.event_id);
+        const event = await fetchEventDetails(args.event_id);
         if (entries.length === 0) {
           return {
-            content: [
-              {
-                type: "text" as const,
-                text: name
-                  ? `No player matching "${name}" has a published decklist in event ${args.event_id}.`
-                  : `No decklists were found for event ${args.event_id}.`,
-              },
-            ],
+            content: [{ type: "text" as const, text: noDecklistsText(event, args.event_id, name) }],
           };
         }
 
-        const pageSize = Math.min(args.page_size, 100);
-        const totalPages = Math.max(1, Math.ceil(entries.length / pageSize));
-        const start = (args.page - 1) * pageSize;
-        const shown = entries.slice(start, start + pageSize);
+        const { shown, start, totalPages, pastEnd } = paginate(entries, args.page, args.page_size);
         const formatted = shown.map((entry, i) => formatDecklistEntry(entry, start + i)).join("\n");
-        const summary = `${event.name} (event ${args.event_id}): ${entries.length} published decklist${entries.length === 1 ? "" : "s"}${name ? ` matching "${name}"` : ""} (page ${args.page} of ${totalPages}). Use get_player_decklist with a Player ID to see a list.\n\n${formatted || "No entries on this page."}`;
+        const scope = name
+          ? `${entries.length} published decklist${entries.length === 1 ? "" : "s"} among the first roster matches for "${name}" (use a fuller name if a player is missing)`
+          : `${entries.length} published decklist${entries.length === 1 ? "" : "s"}`;
+        const body = pastEnd ? `Page ${args.page} is past the last page (${totalPages}).` : formatted;
+        const summary = `${event.name} (event ${args.event_id}): ${scope} (page ${args.page} of ${totalPages}). Use get_player_decklist with a Player ID to see a list.\n\n${body}`;
 
         return { content: [{ type: "text" as const, text: summary }] };
       } catch (error) {
@@ -595,7 +607,7 @@ export function registerEventTools(server: McpServer): void {
     "get_player_decklist",
     {
       description:
-        "Get the full decklist a player registered for a tournament (cards, quantities, ink colors, costs). Use when the user asks what deck someone played or for a specific tournament decklist. Provide the event ID and either player_id (from get_event_decklists, standings or matches) or player_name. Works only for events with published decklists.",
+        "Get the full decklist a player registered for a tournament (cards, quantities, ink colors, costs). Use when the user asks what deck someone played or for a specific tournament decklist. Provide the event ID and either player_name or a player_id taken from get_event_decklists (other tools do not show player IDs). Prefer player_name on large events: the first player_id lookup for an event reads the whole roster. Works only for events with published decklists.",
       inputSchema: {
         event_id: z.number().int().positive().describe("Event ID (e.g. from search or get_event_details)"),
         player_id: z.number().int().optional().describe("Player ID from get_event_decklists (negative for guests)"),
@@ -611,38 +623,21 @@ export function registerEventTools(server: McpServer): void {
             isError: true,
           };
         }
+        const who = args.player_id != null ? `player ${args.player_id}` : `"${name}"`;
 
+        const found = args.player_id != null
+          ? (await fetchEventDecklistEntries(args.event_id)).filter((entry) => entry.playerId === args.player_id)
+          : await searchEventDecklistEntries(args.event_id, name as string, DECKLIST_SEARCH_ROWS);
+        const matches = args.player_id != null ? found : preferExactName(found, name as string);
         const event = await fetchEventDetails(args.event_id);
-        if (!areDecklistsPublished(event)) {
-          return {
-            content: [
-              {
-                type: "text" as const,
-                text: `Decklists are not published for event ${args.event_id} (${event.name}).`,
-              },
-            ],
-          };
-        }
-
-        let matches;
-        if (args.player_id != null) {
-          const entries = await fetchEventDecklistEntries(args.event_id);
-          matches = entries.filter((entry) => entry.playerId === args.player_id);
-        } else {
-          matches = await searchEventDecklistEntries(args.event_id, name as string);
-          const exact = matches.filter((entry) => entry.playerName.toLowerCase() === (name as string).toLowerCase());
-          if (exact.length === 1) matches = exact;
-        }
 
         if (matches.length === 0) {
-          return {
-            content: [
-              {
-                type: "text" as const,
-                text: `No published decklist found for ${args.player_id != null ? `player ${args.player_id}` : `"${name}"`} in event ${args.event_id}. Use get_event_decklists to see who has one.`,
-              },
-            ],
-          };
+          const text = !areDecklistsPublished(event)
+            ? noDecklistsText(event, args.event_id)
+            : args.player_id != null
+              ? `No published decklist found for ${who} in event ${args.event_id}. Use get_event_decklists to see who has one.`
+              : `No published decklist among the first roster matches for ${who} in event ${args.event_id}. Try a fuller name, or use get_event_decklists.`;
+          return { content: [{ type: "text" as const, text }] };
         }
         if (matches.length > 1) {
           const options = matches.slice(0, 25).map((entry, i) => formatDecklistEntry(entry, i)).join("\n");
@@ -650,7 +645,7 @@ export function registerEventTools(server: McpServer): void {
             content: [
               {
                 type: "text" as const,
-                text: `Several players match "${name}". Call get_player_decklist again with one player_id:\n\n${options}`,
+                text: `Several players match ${who}. Call get_player_decklist again with one player_id:\n\n${options}`,
               },
             ],
           };

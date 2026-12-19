@@ -12,6 +12,7 @@ import {
   formatLeaderboard,
   parseRecordToWinsLosses,
 } from "../lib/formatters.js";
+import { paginate, preferExactName } from "../tools/events.js";
 import type {
   Decklist,
   GameStore,
@@ -607,9 +608,9 @@ describe("formatDecklist", () => {
     assert.ok(out.startsWith("**Player A — Fixture Open**\nCore Constructed · Amber / Steel · 9 cards"));
     assert.ok(out.includes("Characters (4)\n4x Fixture Hero - Test Subject (cost 1, Amber)"));
     assert.ok(out.includes("Actions (3)\n3x Fixture Song (cost 3, Steel, uninkable)"));
-    assert.ok(out.includes("Others (2)\n2x Fixture Relic (Amber/Steel)"));
+    assert.ok(out.includes("Other cards (2)\n2x Fixture Relic (Amber/Steel)"));
     assert.ok(out.indexOf("Characters") < out.indexOf("Actions"));
-    assert.ok(out.indexOf("Actions") < out.indexOf("Others"));
+    assert.ok(out.indexOf("Actions") < out.indexOf("Other cards"));
     assert.ok(!out.includes("## Main Deck"));
   });
 
@@ -627,5 +628,21 @@ describe("formatDecklist", () => {
       formatDecklistEntry({ playerId: -7, deckId: decklist.id, playerName: "Guest B" }, 1),
       "2. Guest B (guest) — Player ID: -7"
     );
+  });
+});
+
+describe("decklist tool helpers", () => {
+  it("paginates and flags a page past the end", () => {
+    const items = [1, 2, 3, 4, 5];
+    assert.deepEqual(paginate(items, 2, 2), { shown: [3, 4], start: 2, totalPages: 3, pastEnd: false });
+    assert.deepEqual(paginate(items, 9, 2), { shown: [], start: 16, totalPages: 3, pastEnd: true });
+    assert.equal(paginate(items, 1, 500).shown.length, 5);
+    assert.equal(paginate([], 1, 50).totalPages, 1);
+  });
+
+  it("prefers exact names, keeping duplicates", () => {
+    const entries = [{ playerName: "Ann" }, { playerName: "ann " }, { playerName: "Annabel" }];
+    assert.equal(preferExactName(entries, " ANN").length, 2);
+    assert.equal(preferExactName(entries, "an").length, 3);
   });
 });

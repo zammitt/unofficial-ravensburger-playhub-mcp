@@ -291,6 +291,12 @@ export function formatLeaderboard(result: LeaderboardResult, sortLabel: string):
 }
 
 const CARD_TYPE_ORDER = ["Character", "Action", "Item", "Location"];
+const CARD_TYPE_HEADINGS: Record<string, string> = {
+  Character: "Characters",
+  Action: "Actions",
+  Item: "Items",
+  Location: "Locations",
+};
 
 function formatDecklistCard(card: DecklistCard): string {
   const details = [
@@ -330,7 +336,7 @@ export function formatDecklist(decklist: Decklist, heading: string): string {
     for (const type of types) {
       const cards = section.cards.filter((card) => (card.type ?? "Other") === type);
       const total = cards.reduce((sum, card) => sum + card.quantity, 0);
-      lines.push("", `${type}s (${total})`, ...cards.map(formatDecklistCard));
+      lines.push("", `${CARD_TYPE_HEADINGS[type] ?? (type === "Other" ? "Other cards" : type)} (${total})`, ...cards.map(formatDecklistCard));
     }
   }
   return lines.join("\n");

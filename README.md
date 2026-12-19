@@ -179,7 +179,7 @@ The server exposes tools that are easy for LLMs to choose and call: descriptions
 | **get_player_leaderboard_by_store** | **Aggregate player performance** across past and in-progress events at a specific store. Use when the user asks for top performers or leaderboard at a particular store (e.g. "leaderboard at Game Haven", "best players at store 123"). Get store ID from search_stores. Same date range (max 3 months), sort options, and format/category filters as get_player_leaderboard. |
 | **get_event_registrations** | Who is signed up for an event (names from API); needs event ID. |
 | **get_event_decklists** | Players with a **published decklist** in a tournament, with the player IDs for get_player_decklist. Optional `player_name` filter. Only events whose organizer published lists return results. |
-| **get_player_decklist** | The **full decklist** a player registered for a tournament (cards, quantities, inks, costs); needs event ID plus `player_id` or `player_name`. |
+| **get_player_decklist** | The **full decklist** a player registered for a tournament (cards, quantities, inks, costs); needs event ID plus `player_name`, or a `player_id` from get_event_decklists. Prefer names on large events: an ID lookup reads the whole roster once. |
 | **get_tournament_round_standings** | Standings for a specific round when you have a round ID (e.g. from get_event_details). |
 | **get_round_matches** | Pairings and match results for a round; needs round ID (from get_event_details). Use for "who played whom" or match results. |
 | **search_stores** | Stores or venues; optional name search and/or lat/long + radius + `store_type`. |

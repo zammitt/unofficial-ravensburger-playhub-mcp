@@ -327,7 +327,7 @@ describe("MCP server integration – all tools and call variations", { timeout: 
     assert.ok(!list.isError, `get_event_decklists should not error: ${list.text}`);
     const playerName = /^1\. (.+?)(?: \(guest\))? — Player ID: -?\d+/m.exec(list.text)?.[1];
     if (!playerName) {
-      assert.ok(/not published|No player matching/.test(list.text), `unexpected response: ${list.text}`);
+      assert.ok(/not published|No published decklist/.test(list.text), `unexpected response: ${list.text}`);
       return;
     }
     const deck = await callTool("get_player_decklist", { event_id: eventId, player_name: playerName });
@@ -344,7 +344,7 @@ describe("MCP server integration – all tools and call variations", { timeout: 
   it("get_event_decklists – event without published decklists", async () => {
     const { text, isError } = await callTool("get_event_decklists", { event_id: 333450 });
     assert.ok(!isError, `get_event_decklists should not error: ${text}`);
-    assert.ok(typeof text === "string", "should return text");
+    assert.match(text, /not published/);
   });
 
   it("get_player_leaderboard – invalid date range returns error", async () => {
