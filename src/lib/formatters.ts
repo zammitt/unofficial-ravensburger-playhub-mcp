@@ -286,3 +286,38 @@ export function formatLeaderboard(result: LeaderboardResult, sortLabel: string):
 
   return lines.join("\n");
 }
+
+/**
+ * Text for list_filters. A null list means Play Hub did not return it; say so
+ * rather than failing the whole tool or implying the list is empty.
+ */
+export function formatFilterInfo(
+  formats: { name: string; description?: string | null }[] | null,
+  categories: { name: string }[] | null
+): string {
+  const unavailable = (kind: string) =>
+    `(Unavailable: Play Hub did not return the ${kind} list. Omit \`${kind}\` or try again later.)`;
+  const formatList = formats
+    ? formats.map((f) => `- ${f.name}${f.description ? ` - ${f.description}` : ""}`).join("\n")
+    : unavailable("formats");
+  const categoryList = categories ? categories.map((c) => `- ${c.name}`).join("\n") : unavailable("categories");
+
+  return `# Event Search Filters (use exact names in parameters)
+
+## Formats (use in \`formats\` array)
+${formatList}
+
+## Categories (use in \`categories\` array)
+${categoryList}
+
+## Statuses (use in \`statuses\` array)
+- upcoming - Not started yet
+- inProgress - Live now
+- past - Finished
+- all - All three (upcoming, inProgress, past); expands when calling the API
+
+## Example
+To filter by format and category in search_events/search_events_by_city/get_store_events, pass arrays of exact names:
+\`formats: ["Core Constructed"]\`, \`categories: ["Winterspell - Set Championship"]\`.
+`;
+}

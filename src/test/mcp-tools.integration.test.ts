@@ -133,7 +133,7 @@ describe("MCP server integration – all tools and call variations", { timeout: 
     assert.ok(text.includes("disney-lorcana") || text.includes("Disney Lorcana"), "should include game slug/name");
   });
 
-  it("search_cards and get_card_details – card flow", async () => {
+  it("search_cards and get_card_details – card flow", async (t) => {
     const search = await callTool("search_cards", { query: "elsa", max_results: 5 });
     assert.ok(!search.isError, `search_cards should not error: ${search.text}`);
     assert.ok(search.text.includes("Card ID") || search.text.includes("No cards"), "search_cards should include card IDs or no-results text");
@@ -141,6 +141,14 @@ describe("MCP server integration – all tools and call variations", { timeout: 
     if (!match) return;
 
     const details = await callTool("get_card_details", { card_id: match[1] });
+    // Play Hub closed card details by ID to anonymous clients (404 from June
+    // 2026). Match the status position only and report it as a skip, so the
+    // run still fails on our own regressions.
+    const denied = details.isError && /: (401|403|404) /.test(details.text);
+    if (denied) {
+      t.skip(`Upstream denies card details: ${details.text.slice(0, 120)}`);
+      return;
+    }
     assert.ok(!details.isError, `get_card_details should not error: ${details.text}`);
     assert.ok(details.text.includes("Card ID") || details.text.includes("Card:"), "get_card_details should include card metadata");
   });
