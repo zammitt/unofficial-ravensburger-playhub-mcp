@@ -4,6 +4,7 @@ import {
   expandStatusesForApi,
   loadFilterOptions,
   updateFilterMaps,
+  updateLoadedFilterMaps,
   resolveFormatIds,
   resolveFormatIdsStrict,
   resolveCategoryIds,
@@ -24,6 +25,7 @@ import {
   geocodeAddress,
   geocodePlaceId,
   searchCardsQuick,
+  fetchCardById,
   fetchGames,
 } from "../lib/api.js";
 import type { GameplayFormat, EventCategory } from "../lib/types.js";
@@ -477,6 +479,57 @@ describe("api – loadFilterOptions", () => {
     assert.deepStrictEqual(resolveFormatIds(["Constructed"]), ["lf1"]);
     assert.deepStrictEqual(resolveCategoryIds(["League"]), ["lc1"]);
     assert.strictEqual(getCategoryName("lc1"), "League");
+  });
+
+  it("keeps a previously loaded list when a later load is partly denied", async () => {
+    updateFilterMaps(sampleFormats, sampleCategories);
+    globalThis.fetch = async (input: RequestInfo | URL) => {
+      const u = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      if (u.includes("event-configuration-templates")) {
+        return new Response(JSON.stringify([{ id: "new-cat", name: "Championship" }]), { status: 200 });
+      }
+      return new Response(JSON.stringify({ error: "Failed to fetch data", status: 401 }), { status: 401 });
+    };
+    await loadFilterOptions();
+    assert.deepStrictEqual(resolveFormatIds(["Constructed", "Draft"]), ["fmt-1", "fmt-2"]);
+    assert.deepStrictEqual(resolveCategoryIds(["Championship"]), ["new-cat"]);
+    assert.deepStrictEqual(resolveCategoryIds(["League"]), []);
+  });
+
+  it("updateLoadedFilterMaps replaces only the lists that loaded", () => {
+    updateFilterMaps(sampleFormats, sampleCategories);
+    updateLoadedFilterMaps(null, [{ id: "c9", name: "Store Championship" }]);
+    assert.deepStrictEqual(resolveFormatIds(["Constructed"]), ["fmt-1"]);
+    assert.deepStrictEqual(resolveCategoryIds(["Store Championship"]), ["c9"]);
+    updateLoadedFilterMaps([{ id: "f9", name: "Sealed" }], null);
+    assert.deepStrictEqual(resolveFormatIds(["Sealed"]), ["f9"]);
+    assert.deepStrictEqual(resolveFormatIds(["Constructed"]), []);
+    assert.deepStrictEqual(resolveCategoryIds(["Store Championship"]), ["c9"]);
+    updateLoadedFilterMaps(null, null);
+    assert.deepStrictEqual(resolveFormatIds(["Sealed"]), ["f9"]);
+    assert.deepStrictEqual(resolveCategoryIds(["Store Championship"]), ["c9"]);
+  });
+
+  it("fetchCardById requests the exact card-details URL", async () => {
+    const id = "a94ef9c6-8b11-4d51-a573-6968f32fc9d2";
+    const calls: { url: string; method: string }[] = [];
+    globalThis.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      calls.push({ url, method: init?.method ?? "GET" });
+      return new Response(JSON.stringify({ id, name: "Elsa" }), { status: 200 });
+    };
+    const card = await fetchCardById(id);
+    assert.strictEqual(card.id, id);
+    assert.deepStrictEqual(calls, [{
+      url: `https://api.cloudflare.ravensburgerplay.com/hydraproxy/api/v2/deckbuilder/cards/${id}/`,
+      method: "GET",
+    }]);
+  });
+
+  it("fetchCardById reports a denial in the form the integration skip matches", async () => {
+    globalThis.fetch = async () =>
+      new Response(JSON.stringify({ error: "Failed to fetch data", status: 404 }), { status: 404, statusText: "Not Found" });
+    await assert.rejects(() => fetchCardById("x"), /^Error: Failed to fetch card details: 404 Not Found - /);
   });
 
   it("does not throw when fetch fails (logs warning)", async () => {

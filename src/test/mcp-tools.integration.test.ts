@@ -142,9 +142,11 @@ describe("MCP server integration – all tools and call variations", { timeout: 
 
     const details = await callTool("get_card_details", { card_id: match[1] });
     // Play Hub closed card details by ID to anonymous clients (404 from June
-    // 2026). Match the status position only and report it as a skip, so the
-    // run still fails on our own regressions.
-    const denied = details.isError && /: (401|403|404) /.test(details.text);
+    // 2026). Skip only on that exact client error. Upstream answers a wrong
+    // path with the same 404, so the URL itself is pinned offline in
+    // api.test.ts ("fetchCardById requests the exact card-details URL").
+    // Remove this skip if Play Hub reopens the endpoint.
+    const denied = details.isError && /Failed to fetch card details: (401|403|404) /.test(details.text);
     if (denied) {
       t.skip(`Upstream denies card details: ${details.text.slice(0, 120)}`);
       return;

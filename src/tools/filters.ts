@@ -15,7 +15,7 @@ import {
   fetchGameplayFormats,
   geocodePlaceId,
   searchCardsQuick,
-  updateFilterMaps,
+  updateLoadedFilterMaps,
 } from "../lib/api.js";
 import { formatFilterInfo } from "../lib/formatters.js";
 
@@ -83,7 +83,8 @@ export function registerFilterTools(server: McpServer): void {
         const formats = formatsResult.status === "fulfilled" ? formatsResult.value : null;
         const categories = categoriesResult.status === "fulfilled" ? categoriesResult.value : null;
 
-        updateFilterMaps(formats ?? [], categories ?? []);
+        // Only replace a list that loaded; a denied list keeps its earlier contents.
+        updateLoadedFilterMaps(formats, categories);
 
         const filterInfo = formatFilterInfo(formats, categories);
 
