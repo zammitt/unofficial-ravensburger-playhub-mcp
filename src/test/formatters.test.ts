@@ -9,6 +9,7 @@ import {
   formatLeaderboardEntry,
   formatLeaderboard,
   parseRecordToWinsLosses,
+  formatFilterInfo,
 } from "../lib/formatters.js";
 import type {
   GameStore,
@@ -575,5 +576,26 @@ describe("formatLeaderboard", () => {
     assert.ok(out.includes("Events included:"));
     assert.ok(out.includes("Championship Jan 5"));
     assert.ok(out.includes("ID: 100"));
+  });
+});
+
+describe("formatFilterInfo", () => {
+  it("lists formats and categories", () => {
+    const text = formatFilterInfo(
+      [{ name: "Core Constructed", description: "Standard" }, { name: "Sealed", description: null }],
+      [{ name: "Set Championship" }]
+    );
+    assert.ok(text.includes("- Core Constructed - Standard\n- Sealed\n"));
+    assert.ok(text.includes("- Set Championship\n"));
+    assert.ok(!text.includes("Unavailable"));
+  });
+
+  it("keeps the loaded list when Play Hub denies the other", () => {
+    const text = formatFilterInfo(null, [{ name: "Set Championship" }]);
+    assert.match(text, /## Formats[^\n]*\n\(Unavailable: Play Hub did not return the formats list/);
+    assert.ok(text.includes("- Set Championship\n"));
+    const other = formatFilterInfo([{ name: "Sealed" }], null);
+    assert.ok(other.includes("- Sealed\n"));
+    assert.match(other, /## Categories[^\n]*\n\(Unavailable: Play Hub did not return the categories list/);
   });
 });

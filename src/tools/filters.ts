@@ -15,8 +15,9 @@ import {
   fetchGameplayFormats,
   geocodePlaceId,
   searchCardsQuick,
-  updateFilterMaps,
+  updateLoadedFilterMaps,
 } from "../lib/api.js";
+import { formatFilterInfo } from "../lib/formatters.js";
 
 const CAPABILITIES_TEXT = `# Lorcana Event Finder – Tool Guide
 
@@ -70,34 +71,22 @@ export function registerFilterTools(server: McpServer): void {
     },
     async () => {
       try {
-        const [formats, categories] = await Promise.all([
+        // Play Hub may deny one list (formats returned 401 to anonymous
+        // clients from June 2026). Still return the list that loaded.
+        const [formatsResult, categoriesResult] = await Promise.allSettled([
           fetchGameplayFormats(),
           fetchCategories(),
         ]);
+        if (formatsResult.status === "rejected" && categoriesResult.status === "rejected") {
+          throw formatsResult.reason;
+        }
+        const formats = formatsResult.status === "fulfilled" ? formatsResult.value : null;
+        const categories = categoriesResult.status === "fulfilled" ? categoriesResult.value : null;
 
-        updateFilterMaps(formats, categories);
+        // Only replace a list that loaded; a denied list keeps its earlier contents.
+        updateLoadedFilterMaps(formats, categories);
 
-        const formatList = formats.map((f) => `- ${f.name}${f.description ? ` - ${f.description}` : ""}`).join("\n");
-        const categoryList = categories.map((c) => `- ${c.name}`).join("\n");
-
-        const filterInfo = `# Event Search Filters (use exact names in parameters)
-
-## Formats (use in \`formats\` array)
-${formatList}
-
-## Categories (use in \`categories\` array)
-${categoryList}
-
-## Statuses (use in \`statuses\` array)
-- upcoming - Not started yet
-- inProgress - Live now
-- past - Finished
-- all - All three (upcoming, inProgress, past); expands when calling the API
-
-## Example
-To filter by format and category in search_events/search_events_by_city/get_store_events, pass arrays of exact names:
-\`formats: ["Core Constructed"]\`, \`categories: ["Winterspell - Set Championship"]\`.
-`;
+        const filterInfo = formatFilterInfo(formats, categories);
 
         return {
           content: [
